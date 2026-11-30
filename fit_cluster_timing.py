@@ -202,7 +202,7 @@ def validate(files, calib, layout, mapping, reference, min_size, delay, log=prin
                 continue
             pixels = apply_timewalk_correction(pixels, calib)
             captured.clear()
-            events, _, _ = build_frame_events(pixels, tdcs, mapping, min_size=min_size, timing=calib)
+            events, _, _ = build_frame_events(pixels, tdcs, mapping, min_size=min_size, timing=calib, source=path)
             if not captured or len(events.cluster_t) == 0:
                 continue
             # cluster_times is called with clusters in the same order as

@@ -13,6 +13,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+import chip_correction
 import cv4_writer
 import etof_walk
 import tdc_mapping
@@ -66,7 +67,8 @@ def process_raw_file(path, settings, timewalk=None, min_cluster_size=None, max_p
     # LUT (.json) has already done all its work in apply_timewalk_correction.
     timing = timewalk if isinstance(timewalk, ClusterTimingCalibration) else None
     events, cluster_size_sum, cluster_count = build_frame_events(
-        pixels, tdcs, tdc_mapping.get_active_mapping(), min_size=min_cluster_size, timing=timing
+        pixels, tdcs, tdc_mapping.get_active_mapping(), min_size=min_cluster_size, timing=timing,
+        source=path,
     )
 
     pixel_hist = make_pixel_hist(
@@ -261,6 +263,7 @@ def convert_job(job, hist_settings, timewalk=None, stop_event=None, on_file=None
     metadata = {
         **job.metadata, MIN_CLUSTER_SIZE_ATTR: min_cluster_size,
         tdc_mapping.PIXEL_OFFSET_ATTR: tdc_mapping.get_active_mapping().pixel_offset_ns,
+        chip_correction.CORRECTION_ATTR: chip_correction.get_settings().describe(),
     }
     if isinstance(timewalk, ClusterTimingCalibration):
         metadata[CLUSTER_TIMING_ATTR] = timewalk.describe()

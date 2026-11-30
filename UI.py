@@ -17,7 +17,7 @@ from parameter_grouping_interface import ParameterGroupingInterface
 from power_supply_interface import PowerSupplyInterface
 from raw_to_h5_interface import RawToH5Interface
 from serval_interface import ServalInterface
-from shared_state import make_plot_shared_vars, make_acquisition_shared_vars
+from shared_state import make_plot_shared_vars, make_acquisition_shared_vars, sync_cluster_plot_defaults
 from stage_interface import StageInterface
 from sweep_interface import SweepInterface
 from tab_coordinator import TabCoordinator
@@ -297,6 +297,7 @@ class App(tk.Tk):
         server_var = getattr(self, "serval_ui", None)
         chip_layout_ui = ChipLayoutInterface(
             parent, server_var=server_var.server_var if server_var else None,
+            on_correction_change=lambda: sync_cluster_plot_defaults(self._plot_shared_vars),
         )
         chip_layout_ui.grid(row=0, column=0, sticky="nsew")
 

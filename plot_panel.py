@@ -15,6 +15,7 @@ import pyqtgraph as pg
 from PyQt5 import QtCore, QtGui
 
 import app_settings
+import chip_correction
 import chip_layout
 import etof_walk
 from collapsible_frame import CollapsibleFrame, set_background
@@ -44,14 +45,18 @@ PLOT_KEYS_BY_LABEL = {label: key for key, label in PLOT_SPECS + CORRELATION_SPEC
 # range; the position range is the cluster histogram's.
 ETOF_CORR_KEY = "etof_corr"
 
-# Pixel/cluster maps span the whole detector canvas (512 px on a quad).
+# Pixel/cluster maps span the whole detector canvas (512 px on a quad). The
+# cluster map's range also takes in the inter-chip gap while the seam
+# correction is on (chip_correction); shared_state.sync_cluster_plot_defaults
+# keeps these cluster / rotation defaults current when that setting changes.
 _DETECTOR_PX = chip_layout.get_active_layout().size
+_CLUSTER_W, _CLUSTER_H = chip_correction.cluster_canvas()
 
 # "counts" uses max <= min to mean "scale to the data", and bins <= 0 to mean
 # "one bin per integer count value, scaled to the range".
 DEFAULT_HIST_SETTINGS = {
     "pixel": {"bins": _DETECTOR_PX, "min": 0.0, "max": float(_DETECTOR_PX)},
-    "cluster": {"bins": _DETECTOR_PX, "min": 0.0, "max": float(_DETECTOR_PX)},
+    "cluster": {"bins": _DETECTOR_PX, "min": 0.0, "max": max(_CLUSTER_W, _CLUSTER_H)},
     "counts": {"bins": 0, "min": 0.0, "max": 0.0},
     "itof": {"bins": 2000, "min": 0.0, "max": 20000.0},
     "cluster_t": {"bins": 1000, "min": 0.0, "max": 1000.0},
@@ -63,7 +68,7 @@ DEFAULT_HIST_SETTINGS = {
 # (cx, cy) px. Always in hist_snapshot() under ROTATION_KEY. The pixel map
 # stays in detector coordinates (it is what pixels are masked from).
 ROTATION_KEY = "rotation"
-ROTATION_DEFAULTS = {"angle": 0.0, "cx": _DETECTOR_PX / 2, "cy": _DETECTOR_PX / 2}
+ROTATION_DEFAULTS = {"angle": 0.0, "cx": _CLUSTER_W / 2, "cy": _CLUSTER_H / 2}
 
 
 def read_rotation(rotation_vars, previous=None):
@@ -642,7 +647,7 @@ class HistogramPlotPanel(ttk.Frame):
             t_hi = t_lo + 1.0
         p_lo, p_hi = float(pos_cfg["min"]), float(pos_cfg["max"])
         if p_hi <= p_lo:
-            p_lo, p_hi = 0.0, float(_DETECTOR_PX)
+            p_lo, p_hi = 0.0, chip_correction.cluster_extent()
         rgba = hist_to_rgba(hist, log=self.log_etof_corr_var.get(), gamma=self.gamma_var.get())
         img.setImage(rgba, autoLevels=False)
         img.setRect(QtCore.QRectF(t_lo, p_lo, t_hi - t_lo, p_hi - p_lo))

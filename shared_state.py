@@ -21,6 +21,8 @@ import datetime
 import qtk as tk
 
 import app_settings
+import chip_correction
+import chip_layout
 import platform_paths
 from cluster_timing import DEFAULT_MODE as CLUSTER_TIMING_DEFAULT_MODE
 from cluster_timing import MODE_SETTINGS_KEY as CLUSTER_TIMING_MODE_KEY
@@ -36,6 +38,32 @@ _LOG_KEYS = (
     "log_etof_var",
     "log_etof_corr_var",
 )
+
+
+def sync_cluster_plot_defaults(shared):
+    """Brings the default cluster plot range and rotation centre in line
+    with the canvas cluster positions span right now (it grows by the
+    inter-chip gap while the seam correction is on), and moves the shared
+    fields along with them -- unless the user has set a field to something
+    other than a default."""
+    layout = chip_layout.get_active_layout()
+    width, height = chip_correction.cluster_canvas(layout)
+    targets = (
+        (DEFAULT_HIST_SETTINGS["cluster"], "max", shared["hist_vars"]["cluster"]["max"],
+         max(width, height), float(layout.size)),
+        (ROTATION_DEFAULTS, "cx", shared["rotation_vars"]["cx"], width / 2, layout.width / 2),
+        (ROTATION_DEFAULTS, "cy", shared["rotation_vars"]["cy"], height / 2, layout.height / 2),
+    )
+    for defaults, field, var, new, plain in targets:
+        old = defaults[field]
+        defaults[field] = new
+        try:
+            current = float(str(var.get()).strip())
+        except ValueError:
+            continue
+        at_default = any(abs(current - value) < 1e-6 for value in (old, plain))
+        if at_default and abs(current - new) >= 1e-6:
+            var.set(f"{new:g}")
 
 
 def make_plot_shared_vars(master):
@@ -64,6 +92,7 @@ def make_plot_shared_vars(master):
         field: app_settings.persistent_var(master, tk.StringVar, f"plot.rotation.{field}", f"{value:g}")
         for field, value in ROTATION_DEFAULTS.items()
     }
+    sync_cluster_plot_defaults(shared)
     # Not a plot setting, but every tab with a plot panel clusters, and
     # sharing it here keeps their "Min cluster size" fields in step.
     shared["min_cluster_size_var"] = app_settings.persistent_var(

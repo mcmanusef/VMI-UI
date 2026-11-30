@@ -10,6 +10,7 @@ import qtk as tk
 from qtk import ttk, messagebox, filedialog
 
 import app_settings
+import chip_correction
 import cv4_writer
 import platform_paths
 import raw_conversion
@@ -374,6 +375,7 @@ class AcquisitionInterface(ttk.Frame):
         self._run_min_cluster_size = tpx_processing.get_min_cluster_size()
         metadata[tpx_processing.MIN_CLUSTER_SIZE_ATTR] = self._run_min_cluster_size
         metadata[tdc_mapping.PIXEL_OFFSET_ATTR] = tdc_mapping.get_active_mapping().pixel_offset_ns
+        metadata[chip_correction.CORRECTION_ATTR] = chip_correction.get_settings().describe()
 
         try:
             self._stale_names = frozenset(path.name for path, _ in _list_frames(raw_dir, ()))

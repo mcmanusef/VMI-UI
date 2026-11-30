@@ -138,6 +138,26 @@ per-channel ON/OFF, and ratio-locked channel groups so a set of electrodes
 can be ramped together. Groups defined here are what the sweep tab's "HV
 during moves" option ramps down.
 
+**chip layout** — how the chips of a multi-chip (quad) detector tile one
+image, fetched from Serval. Its **Multi-chip Corrections** section switches
+on two optional fixes, both off by default and recorded in the cv4's
+`Chip Correction` attribute:
+
+- **Seam correction** puts the physical gap between neighbouring chips
+  (default 2.5 px along x, 2.2 px along y) back into cluster positions, which
+  then run to the image size plus the gap (514.5 x 514.2 on the quad); the
+  default cluster plot range and rotation centre follow, unless you have set
+  your own. Pixel maps keep their grid; the rows and
+  columns facing a seam are scaled down by 1 + gap / 2 instead.
+- **Chip time offsets** measures each chip's ToA offset — it changes at every
+  acquisition start — from clusters that fall across a chip boundary, and
+  subtracts it from the pixel times before cluster times are computed. One
+  estimate per acquisition (raw files sharing a folder and a file name up to
+  the running number).
+
+Both change cluster positions / times, so calibrations fitted without them
+need refitting.
+
 ### Acquisition
 
 **collection parameters** — the run's parameters and metadata (target,
@@ -474,6 +494,8 @@ own default when the file or key is missing, so a fresh clone just works.
 | `raw_conversion.py` | The per-file pipeline and cv4 job planning shared by live and offline paths |
 | `cv4_writer.py` | The cv4 HDF5 layout, append/reopen/finalize |
 | `timewalk.py` | Timewalk correction curve: generate, save, apply |
+| `chip_layout.py` | Where each chip of a multi-chip detector sits on the image, and which way it faces |
+| `chip_correction.py` | Optional multi-chip corrections: inter-chip gap in cluster positions, per-acquisition chip time offsets |
 | `cluster_timing.py` | Cluster-level timing calibration (.npz): fit, save, apply |
 | `fit_cluster_timing.py` | Command-line fit + out-of-sample validation of a cluster timing calibration |
 | `electron_calibration.py` | 3D electron momentum calibration |

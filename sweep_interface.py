@@ -49,6 +49,7 @@ from qtk import ttk, filedialog, grid_into
 import pyqtgraph as pg
 
 import app_settings
+import chip_correction
 import cv4_writer
 import platform_paths
 import serval_client
@@ -609,6 +610,7 @@ class SweepInterface(ttk.Frame):
         # Fixed for the whole sweep, so every frame matches what's recorded.
         self._run_min_cluster_size = get_min_cluster_size()
         metadata_base[MIN_CLUSTER_SIZE_ATTR] = self._run_min_cluster_size
+        metadata_base[chip_correction.CORRECTION_ATTR] = chip_correction.get_settings().describe()
         if hv is not None:
             metadata_base.update(hv.metadata())
         server = self._server_url()
@@ -719,7 +721,7 @@ class SweepInterface(ttk.Frame):
         frame_start = time.perf_counter()
         pixels, tdcs, processed_packets, total_packets = decode_tpx3(str(path), max_packets=None)
         events, cluster_size_sum, cluster_count = build_frame_events(
-            pixels, tdcs, tdc_mapping.get_active_mapping(), min_size=self._run_min_cluster_size
+            pixels, tdcs, tdc_mapping.get_active_mapping(), min_size=self._run_min_cluster_size, source=path
         )
         warning = missing_trigger_warning(len(pixels), len(events.pulses))
         if warning:

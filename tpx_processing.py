@@ -10,6 +10,7 @@ from typing import Tuple
 import numpy as np
 
 import app_settings
+import chip_correction
 import chip_layout
 from tdc_mapping import (
     FAMILY_PICOTDC,
@@ -419,11 +420,13 @@ def _relative_to_pulses(times, pulses_sorted):
 
 
 def build_frame_events(pixels: PixelHits, tdcs: TdcHits, mapping, min_size: int = None,
-                       t_jitter_ns: float = None, timing=None):
+                       t_jitter_ns: float = None, timing=None, source=None):
     """Sorts one file's decoded hits into pulses and clusters its pixels
     (cluster times per `timing` / `t_jitter_ns`, see cluster_hits). Pixel
     hit times are first moved onto the TDC clock by the mapping's
-    pixel_offset_ns (see pixel_times_on_tdc_clock).
+    pixel_offset_ns (see pixel_times_on_tdc_clock). `source`, the raw
+    file's path, lets the chip time offsets (chip_correction, when switched
+    on) be measured once per acquisition rather than once per file.
     Returns (FrameEvents, cluster_size_sum, cluster_count)."""
     etof, itof, pulses = classify_tdcs(tdcs, mapping)
     pixel_time = pixel_times_on_tdc_clock(pixels.time_ns, mapping)
@@ -435,7 +438,10 @@ def build_frame_events(pixels: PixelHits, tdcs: TdcHits, mapping, min_size: int 
     pt = pixel_time[ok] - pulses[pidx]
     ptot = pixels.tot[ok]
 
-    clusters = cluster_hits(pidx, px, py, pt, ptot, min_size=min_size, t_jitter_ns=t_jitter_ns, timing=timing)
+    clusters = cluster_hits(
+        pidx, px, py, pt, ptot, min_size=min_size, t_jitter_ns=t_jitter_ns, timing=timing,
+        acquisition=chip_correction.acquisition_key(source) if source is not None else None,
+    )
     etof_pulse, etof_t = _relative_to_pulses(etof, pulses)
     itof_pulse, itof_t = _relative_to_pulses(itof, pulses)
     events = FrameEvents(
@@ -512,7 +518,7 @@ def seam_pairs(nodes, span, lo_x, lo_y, layout=None, gap=CHIP_GAP_PX):
 
 
 def cluster_hits(pulse_idx, x, y, t_rel, tot, min_size: int = None, t_jitter_ns: float = None, timing=None,
-                 layout=None):
+                 layout=None, correction=None, acquisition=None):
     """Groups each pulse's pixel hits into clusters of touching pixels
     (4-neighbour connected within the same pulse; repeat hits on one pixel
     all count; pixels on facing edges of neighbouring chips touch across
@@ -520,6 +526,13 @@ def cluster_hits(pulse_idx, x, y, t_rel, tot, min_size: int = None, t_jitter_ns:
     the active one) and keeps those with at least `min_size` hits (default
     get_min_cluster_size()). Positions and ToT are ToT-weighted means
     (plain means if a cluster's ToT sums to zero).
+
+    `correction` (a chip_correction.ChipCorrection, default the saved one)
+    switches on the multi-chip corrections: seam -- positions are means of
+    gap-corrected hit coordinates -- and time offsets -- each chip's ToA
+    offset is subtracted from its hits before any cluster time is computed,
+    measured from these hits or reused from an earlier call with the same
+    `acquisition` key.
 
     Cluster time: by default the ToT-weighted mean hit time plus a uniform
     [0, t_jitter_ns) dither (default CLUSTER_T_JITTER_NS). With `timing` (a
@@ -540,6 +553,10 @@ def cluster_hits(pulse_idx, x, y, t_rel, tot, min_size: int = None, t_jitter_ns:
         t_jitter_ns = timing.jitter_ns if timing is not None else CLUSTER_T_JITTER_NS
     empty_f = np.zeros(0, dtype=np.float64)
     empty_i = np.zeros(0, dtype=np.int64)
+    if layout is None:
+        layout = chip_layout.get_active_layout()
+    if correction is None:
+        correction = chip_correction.get_settings()
     if len(pulse_idx) == 0:
         return {"pulse": empty_i, "x": empty_f, "y": empty_f, "t": empty_f, "tot": empty_f, "n": empty_i,
                 "tot_sum": empty_f, "tot_max": empty_f}
@@ -590,12 +607,21 @@ def cluster_hits(pulse_idx, x, y, t_rel, tot, min_size: int = None, t_jitter_ns:
     label = node_label[hit_node]
     n = np.bincount(label, minlength=n_comp)
     tot_f = np.asarray(tot, dtype=np.float64)
+    if correction.time_offsets:
+        chip_ns = chip_correction.hit_time_offsets(
+            layout, x, y, t_rel, tot, np.where(n[label] >= min_size, label, -1), acquisition
+        )
+        if chip_ns is not None:
+            t_rel = np.asarray(t_rel, dtype=np.float64) - chip_ns
+    # Hit coordinates for the centroids; clustering itself, and `timing`,
+    # work on the integer pixel coordinates.
+    pos_x, pos_y = chip_correction.seam_coords(x, y, layout, correction) if correction.seam else (x, y)
     wsum = np.bincount(label, weights=tot_f, minlength=n_comp)
     tot_sum = wsum.copy()  # before the zero-ToT fallback below adds hit counts
     tot_max = np.zeros(n_comp, dtype=np.float64)
     np.maximum.at(tot_max, label, tot_f)
-    sum_x = np.bincount(label, weights=tot_f * x, minlength=n_comp)
-    sum_y = np.bincount(label, weights=tot_f * y, minlength=n_comp)
+    sum_x = np.bincount(label, weights=tot_f * pos_x, minlength=n_comp)
+    sum_y = np.bincount(label, weights=tot_f * pos_y, minlength=n_comp)
     sum_t = np.bincount(label, weights=tot_f * t_rel, minlength=n_comp)
     sum_tot = np.bincount(label, weights=tot_f * tot_f, minlength=n_comp)
     # Clusters whose ToT sums to zero fall back to equal weights (their
@@ -605,8 +631,8 @@ def cluster_hits(pulse_idx, x, y, t_rel, tot, min_size: int = None, t_jitter_ns:
         z = zero[label]
         lz = label[z]
         wsum += np.bincount(lz, minlength=n_comp)
-        sum_x += np.bincount(lz, weights=x[z], minlength=n_comp)
-        sum_y += np.bincount(lz, weights=y[z], minlength=n_comp)
+        sum_x += np.bincount(lz, weights=pos_x[z], minlength=n_comp)
+        sum_y += np.bincount(lz, weights=pos_y[z], minlength=n_comp)
         sum_t += np.bincount(lz, weights=np.asarray(t_rel)[z], minlength=n_comp)
 
     comp_pulse = np.empty(n_comp, dtype=np.int64)
@@ -666,15 +692,17 @@ def _uniform_bin_index(values, bins, lo, hi):
     return idx, ok
 
 
-def hist2d_uniform(xs, ys, bins, lo, hi):
-    """Equivalent of np.histogram2d(xs, ys, bins, range=[[lo, hi], [lo, hi]])[0]."""
+def hist2d_uniform(xs, ys, bins, lo, hi, weights=None):
+    """Equivalent of np.histogram2d(xs, ys, bins, range=[[lo, hi], [lo, hi]], weights=weights)[0]."""
     if len(xs) == 0:
         return np.zeros((bins, bins), dtype=np.float64)
     ix, okx = _uniform_bin_index(xs, bins, lo, hi)
     iy, oky = _uniform_bin_index(ys, bins, lo, hi)
     ok = okx & oky
     flat = ix[ok] * bins + iy[ok]
-    return np.bincount(flat, minlength=bins * bins).reshape(bins, bins).astype(np.float64)
+    if weights is not None:
+        weights = np.asarray(weights)[ok]
+    return np.bincount(flat, weights=weights, minlength=bins * bins).reshape(bins, bins).astype(np.float64)
 
 
 def hist2d_ranges(xs, ys, x_bins, x_lo, x_hi, y_bins, y_lo, y_hi):
@@ -778,7 +806,7 @@ def make_etof_correlation_hists(events: FrameEvents, bins: int, t_min: float, t_
     if t_max <= t_min:
         t_max = t_min + 1.0
     if pos_max <= pos_min:
-        pos_min, pos_max = 0.0, float(chip_layout.get_active_layout().size)
+        pos_min, pos_max = 0.0, chip_correction.cluster_extent()
     cluster_rows, etof_rows = cluster_etof_pairs(events)
     t = events.etof_t[etof_rows]
     if walk is not None:
@@ -793,10 +821,16 @@ def make_etof_correlation_hists(events: FrameEvents, bins: int, t_min: float, t_
 
 
 def make_pixel_hist(xs, ys, bins: int = 256, range_min: float = 0.0, range_max: float = 256.0):
+    """Raw-hit image. With the seam correction on (chip_correction), hits on
+    the pixel rows / columns facing a chip seam count for less, making up
+    for the extra area those pixels collect from."""
     bins = max(1, int(bins))
+    layout = chip_layout.get_active_layout()
     if range_max <= range_min:
-        range_min, range_max = 0.0, float(chip_layout.get_active_layout().size)
-    return hist2d_uniform(xs, ys, bins, range_min, range_max)
+        range_min, range_max = 0.0, float(layout.size)
+    correction = chip_correction.get_settings()
+    weights = chip_correction.pixel_weights(xs, ys, layout, correction) if correction.seam else None
+    return hist2d_uniform(xs, ys, bins, range_min, range_max, weights=weights)
 
 
 def make_cluster_hists(
@@ -812,7 +846,7 @@ def make_cluster_hists(
 ):
     xy_bins = max(1, int(xy_bins))
     if xy_max <= xy_min:
-        xy_min, xy_max = 0.0, float(chip_layout.get_active_layout().size)
+        xy_min, xy_max = 0.0, chip_correction.cluster_extent()
     ts = np.asarray(ts, dtype=np.float64)
     in_t = (ts >= t_min) & (ts <= t_max)
     hist = hist2d_uniform(np.asarray(xs)[in_t], np.asarray(ys)[in_t], xy_bins, xy_min, xy_max)

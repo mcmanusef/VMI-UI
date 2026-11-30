@@ -32,6 +32,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, gaussian_filter1d
 from scipy.signal import fftconvolve, find_peaks, peak_widths, savgol_filter
 
+import chip_correction
 import chip_layout
 import data_range
 
@@ -160,7 +161,7 @@ def symmetry_center(x, y, extent=None, bin_px=1.0, background_sigma_px=6.0):
     peaks at s = 2c when the image is symmetric about c. `extent` defaults
     to the whole detector canvas (chip_layout)."""
     if extent is None:
-        extent = (0.0, float(chip_layout.get_active_layout().size))
+        extent = (0.0, chip_correction.cluster_extent())
     bins = max(8, int(round((extent[1] - extent[0]) / bin_px)))
     hist, edges, _ = np.histogram2d(x, y, bins=bins, range=[extent, extent])
     if not hist.any():
