@@ -49,11 +49,17 @@ MATCH_HALF_WINDOW_NS = 35.0
 ISOLATION_NS = 500.0
 
 
-def find_raw_files(folders):
+def find_raw_files(sources):
+    """Every raw file named by `sources`, oldest first: each one is either a
+    .tpx3 file or a folder, searched recursively."""
     files = []
-    for folder in folders:
-        files.extend(p for p in pathlib.Path(folder).rglob("*.tpx3") if p.is_file())
-    return sorted(files, key=lambda p: (p.stat().st_mtime, str(p)))
+    for source in sources:
+        source = pathlib.Path(source)
+        if source.is_file():
+            files.append(source)
+        else:
+            files.extend(p for p in source.rglob("*.tpx3") if p.is_file())
+    return sorted(set(files), key=lambda p: (p.stat().st_mtime, str(p)))
 
 
 def pick_files(files, max_files):
@@ -257,7 +263,8 @@ def resolve_mapping(name):
 
 def run_fit(folders, out, max_files=24, reference="etof", mapping="active", do_validate=True,
             log=print, stop_event=None):
-    """Fit a calibration from the raw files under `folders`, save it to
+    """Fit a calibration from the raw files under `folders` (folders,
+    searched recursively, and / or single .tpx3 files), save it to
     `out` (.npz) and, unless do_validate is False, validate it on the
     alternate files and save the report next to it (.json). Returns
     (calibration, validation report or None). Raises FitError if the data
@@ -329,7 +336,8 @@ def format_report(report):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("folders", nargs="+", help="raw data folder(s); searched recursively for .tpx3")
+    ap.add_argument("folders", nargs="+",
+                    help="raw data folder(s), searched recursively for .tpx3, and / or single .tpx3 files")
     ap.add_argument("--out", required=True, help="output calibration (.npz)")
     ap.add_argument("--max-files", type=int, default=24, help="files to use, spread over the run (default 24)")
     ap.add_argument("--reference", choices=("etof", "itof"), default="etof",

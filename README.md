@@ -183,7 +183,10 @@ and fits a per-ToT time offset out of it. A real arrival peak should not
 drift with ToT, so any ToT-dependent drift of the ridge is walk; the curve
 is anchored to ≈0 at the high-ToT end. Saves JSON that the diagnostics,
 monitored acquisition and conversion tabs can load and apply before
-clustering.
+clustering. Its **Data source** is either the live acquisition (frames taken
+from Serval until stopped) or a raw `.tpx3` file / a folder of them (each
+file read once); the same choice feeds **Fit Cluster Timing** below, which
+with the live source first captures its own frames.
 
 Those same time-walk fields also accept a **cluster timing calibration**
 (`.npz`, made with the timewalk calibration tab's **Fit Cluster Timing** button
